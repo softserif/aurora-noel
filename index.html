@@ -277,8 +277,9 @@ function render(t){
  for(const [x,y,z,r,phase,index] of ornamentAnchors){const [xx,zz]=rotate(x,z,orbit);bulb(xx,y,zz,r,colors[index],.78+.25*Math.sin(t*1.7+phase)**2,true)}
  bulb(0,treeHeight+.08,0,.105,[255,226,134],1.02+.15*Math.sin(t*1.5));
  // A soft illuminated patch on the snow under the tree.
- for(let y=Math.floor(98*GRID);y<Math.ceil(122*GRID);y++)for(let x=Math.max(0,Math.floor(C/2-44*GRID));x<Math.min(C,Math.ceil(C/2+46*GRID));x++){
-  let glow=exp(-sq((x-C/2)/(26*GRID))-sq((y-105*GRID)/(5*GRID)))*.13;
+ const shadowY=cy/dy, shadowX=cx/dx, glowScale=S/108;
+ for(let y=Math.max(0,Math.floor(shadowY-7*GRID*glowScale));y<Math.min(R,Math.ceil(shadowY+17*GRID*glowScale));y++)for(let x=Math.max(0,Math.floor(shadowX-44*GRID*glowScale));x<Math.min(C,Math.ceil(shadowX+46*GRID*glowScale));x++){
+  let glow=exp(-sq((x-shadowX)/(26*GRID*glowScale))-sq((y-shadowY)/(5*GRID*glowScale)))*.13;
   add(rgb,y*C+x,65*glow,85*glow,46*glow);
  }
  for(const [x,y,v,n,p] of snow){let xx=Math.floor((x+t*.48*GRID+Math.sin(t*.55+p)*1.5*GRID+C*100)%C),yy=Math.floor((y+t*v*GRID)%R);let br=13+95*n*n;add(rgb,yy*C+xx,br*.88,br*.95,br);}
@@ -350,7 +351,9 @@ function loop(now){
 function resizeScene(pixelWidth,pixelHeight){
  const aspect=Math.max(.12,Math.min(10,pixelWidth/Math.max(1,pixelHeight)));
  H=1000;W=Math.round(H*aspect);C=Math.max(48,Math.min(Math.round(440*GRID),Math.round(W/4.59*GRID)));R=Math.round(140*GRID);
- N=C*R;dx=W/C;dy=H/R;cx=W/2;cy=748;S=108*Math.min(1,W/570);
+ N=C*R;dx=W/C;dy=H/R;cx=W/2;
+ // Enlarge the tree by 11% and center its full silhouette (trunk to top light).
+ S=108*1.11*Math.min(1,W/570);cy=H/2+(treeHeight+.08+.105)*S/2;
  cvs.width=W;cvs.height=H;
  rgb=new Float32Array(N*3);depth=new Float32Array(N);terrain=new Float32Array(N*3);foliage=new Float32Array(N*3);
  shapeZ=new Float32Array(N);shade=new Float32Array(N);xWorld=new Float32Array(C);yWorld=new Float32Array(R);glyphNoise=new Float32Array(N);luminanceMap=new Float32Array(N);
