@@ -235,37 +235,53 @@ function bulb(x,y,z,radius,col,light,halo=true){
  }
 }
 let snow=Array.from({length:175},(_,i)=>[hash(i,1,18)*C,hash(i,2,18)*R,.8+hash(i,3,18)*2.5,hash(i,4,18),hash(i,5,18)*TAU]);
-// Continuous coherent value noise, for softly evolving aurora curtains.
+// Advect a set of long, continuous ribbons through a smooth velocity field.
+// The curves and filament ridges travel together instead of independently flashing.
 function valueNoise(x,y,k=0){
- const ix=Math.floor(x),iy=Math.floor(y),a=x-ix,b=y-iy,u=a*a*(3-2*a),v=b*b*(3-2*b);
+ const ix=Math.floor(x),iy=Math.floor(y),a=x-ix,b=y-iy;
+ const u=a*a*a*(a*(a*6-15)+10),v=b*b*b*(b*(b*6-15)+10);
  const A=hash(ix,iy,k),B=hash(ix+1,iy,k),D=hash(ix,iy+1,k),E=hash(ix+1,iy+1,k);
  return (A+(B-A)*u)*(1-v)+(D+(E-D)*u)*v;
 }
+const auroraLayers=[
+ {offset:0,weight:1.0,green:1,phase:0},
+ {offset:-9,weight:.54,green:.50,phase:1.8},
+ {offset:5,weight:.30,green:.78,phase:3.1}
+];
+let auroraField=[];
 function curtain(x,t,layer){
- const u=((x+.5)*dx-cx)/900+.5, tt=t*.19;
- const flow=u*2.4+tt*.23+layer*.75;
- const fold=valueNoise(flow*2,tt*.28,21+layer);
- const y=22+8.5*Math.sin(u*5.25-1.05+tt*.47+layer*.9)+3.9*Math.sin(u*12+tt*.54+layer*.65)+6*(fold-.5)-layer*3.0;
- const ray=.35+.65*valueNoise(u*75+tt*.65,tt*.45,31+layer);
- const pulse=.43+.57*valueNoise(u*7+tt*.38,tt*.22,41+layer);
- const height=9+10*valueNoise(u*9+tt*.20,tt*.15,51+layer);
- return {y:y*GRID,ray,pulse,height:height*GRID}
+ const u=((x+.5)*dx-cx)/900+.5, l=auroraLayers[layer], phase=l.phase;
+ const drift=u-t*.028;
+ const sway=.12*Math.sin(drift*2.8+t*.145+phase)+.047*Math.sin(drift*7.8-t*.19+phase);
+ const along=drift+sway;
+ const folds=6.6*Math.sin(along*5.4+phase)+3.1*Math.sin(along*11.5-phase*.6)+1.8*Math.sin(along*19.2+phase);
+ const edge=31+l.offset+folds+3.2*(valueNoise(along*3,t*.065,21+layer)-.5);
+ const height=17+11*valueNoise(along*4.3,t*.085,51+layer)+3*Math.sin(along*6.2+phase);
+ const broad=.64+.36*valueNoise(along*3.8,t*.07,41+layer);
+ const turn=.66+.34*Math.abs(Math.cos(along*5.4+phase));
+ const rays=.58+.42*valueNoise(along*42,t*.055,31+layer);
+ const intensity=broad*turn*rays*l.weight;
+ return {x:along,y:edge*GRID,height:height*GRID,intensity,green:l.green,phase};
 }
 function render(t){
  rgb.set(terrain);depth.set(shapeZ);glows.length=0;
- // The lower edge is bright, while rays rise and fade naturally.
- for(let x=0;x<C;x++){
-  const u=((x+.5)*dx-cx)/900+.5;
-  for(let layer=0;layer<3;layer++){
-   const {y:edge,ray,pulse,height}=curtain(x,t,layer);
-   for(let y=0;y<Math.ceil(56*GRID);y++){
-    const d=y-edge;
-    const f=(d<=0?exp(-sq(d/height)*1.8):exp(-sq(d/(2.7*GRID))*1.8))*ray*pulse*(layer===0?1:layer===1?.58:.26);
-    const wave=.76+.24*Math.sin(u*92+y*.31/GRID+t*.15+layer*5);
-    const upper=clamp(-d/height), light=f*wave;
-    add(rgb,y*C+x,(12+19*upper)*light,(162-20*upper)*light,(79+41*upper)*light);
+ auroraField=Array.from({length:C},(_,x)=>auroraLayers.map((_,layer)=>curtain(x,t,layer)));
+ // A brilliant emerald hem, taller silky rays, and an airy cyan-violet upper veil.
+ for(let x=0;x<C;x++)for(const f of auroraField[x]){
+   const top=Math.max(0,Math.floor(f.y-f.height*2.3));
+   const bottom=Math.min(R,Math.ceil(f.y+9*GRID));
+   for(let y=top;y<bottom;y++){
+    const d=y-f.y, up=Math.max(0,-d/f.height);
+    const hem=exp(-sq(d/(2.4*GRID))*.85);
+    const body=d<=0?exp(-up*1.8)*(1-exp(-up*9)) : exp(-sq(d/(4.5*GRID)))*.18;
+    const veil=d<=0?exp(-sq((up-.72)/.64))*.24:0;
+    // Thin, tilted filaments bend along magnetic-field-like streamlines.
+    const strand=f.x*82 + up*(1.25+.8*Math.sin(f.x*4+f.phase));
+    const filament=.58+.42*valueNoise(strand,t*.045,71+Math.round(f.phase*10));
+    const light=f.intensity*(hem*.96+body*1.08+veil)*filament;
+    const cyan=clamp(up*.78+(1-f.green)*.5), violet=clamp((up-.87)*.62);
+    add(rgb,y*C+x,(18+28*cyan+90*violet)*light,(240-47*cyan-100*violet)*light,(105+146*cyan+26*violet)*light);
    }
-  }
  }
  for(const [x,y,v,p] of stars){let i=Math.floor(y)*C+Math.floor(x);let br=(24+100*v*v)*(.73+.27*Math.sin(t*.9+p)**2);add(rgb,i,br*.85,br*.96,br)}
  // Composite depth-tested tree, including normal-lit needles and shadows.
@@ -298,18 +314,18 @@ const levels=32, asciiColorCache=new Map();
 function asciiColor(r,g,b){const qr=Math.min(255,(r+3)&~7),qg=Math.min(255,(g+3)&~7),qb=Math.min(255,(b+3)&~7),key=qr*65536+qg*256+qb;let c=asciiColorCache.get(key);if(!c){c="rgb("+qr+","+qg+","+qb+")";asciiColorCache.set(key,c)}return c}
 function drawAscii(t){
  ctx.fillStyle="#030607";ctx.fillRect(0,0,W,H);
- // Broad translucent light follows the same evolving auroral field.
- for(let x=0;x<C;x++){
-  for(let layer=0;layer<2;layer++){
-    const f=curtain(x,t,layer), a=f.y, h=f.height;
-    const grad=ctx.createLinearGradient(0,(a-h*1.55)*dy,0,(a+4*GRID)*dy);
-    const alpha=f.pulse*f.ray*(layer===0?.47:.22);
-    grad.addColorStop(0,"rgba(21,109,75,0)");
-    grad.addColorStop(.40,"rgba(18,97,87,"+(alpha*.37)+")");
-    grad.addColorStop(.77,"rgba(51,205,117,"+alpha+")");
+ // A low-opacity, continuous atmospheric glow under the crisp ASCII filaments.
+ for(let x=0;x<C;x++)for(const f of auroraField[x]){
+    const a=f.y,h=f.height, alpha=f.intensity*.65;
+    const y0=(a-h*1.95)*dy, y1=(a+8*GRID)*dy;
+    const grad=ctx.createLinearGradient(0,y0,0,y1);
+    grad.addColorStop(0,"rgba(79,77,175,0)");
+    grad.addColorStop(.25,"rgba(46,112,177,"+(alpha*.13)+")");
+    grad.addColorStop(.50,"rgba(17,189,154,"+(alpha*.38)+")");
+    grad.addColorStop(.76,"rgba(24,228,125,"+(alpha*.70)+")");
+    grad.addColorStop(.87,"rgba(61,255,151,"+alpha+")");
     grad.addColorStop(1,"rgba(21,109,75,0)");
-    ctx.fillStyle=grad;ctx.fillRect(x*dx,(a-h*1.55)*dy,dx,(h*1.55+4*GRID)*dy);
-  }
+    ctx.fillStyle=grad;ctx.fillRect(x*dx,y0,dx,y1-y0);
  }
  ctx.font=Math.min(8.0/GRID,dx*1.70)+"px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";ctx.textAlign="center";ctx.textBaseline="middle";
  // Bright pixels get dense glyphs; strong directional changes favor edge strokes.
