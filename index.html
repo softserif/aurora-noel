@@ -20,25 +20,29 @@ button:hover{border-color:#93daa5}button:focus-visible{outline:2px solid #a3e9bb
 main:fullscreen{width:100vw;height:100vh}
 @media(max-width:500px){header,footer{font-size:10px;padding-left:12px;padding-right:12px}footer{gap:8px}button{padding:9px 8px}}
 </style></head>
-<body><main><header><strong>SOFTSERIF / WINTER SOLSTICE</strong><span>3D ASCII</span></header><div class="stage" id="stage"><canvas id="view" width="900" height="1000" aria-label="A three-dimensional Christmas tree in a snowy mountain landscape with animated northern lights." role="img"></canvas></div><footer><span id="status">LIVE · auto-orbit · drag to rotate</span><div><button id="pause">Pause</button><button id="frame">Save frame</button><button id="full">Full screen</button></div></footer></main>
+<body><main><header><strong>SOFTSERIF / WINTER SOLSTICE</strong><span>3D ASCII</span></header><div class="stage" id="stage"><canvas id="view" width="900" height="1000" aria-label="A three-dimensional Christmas tree in a snowy mountain landscape with animated northern lights." role="img"></canvas></div><footer><span id="status">LIVE · auto-rotating 360° · drag to rotate</span><div><button id="pause">Pause</button><button id="frame">Save frame</button><button id="full">Full screen</button></div></footer></main>
 <script>
 "use strict";
 // A software renderer: 3D conifer geometry, sphere ornaments, depth buffer,
 // directional lighting, atmospheric emission and luminance-to-ASCII conversion.
 const cvs=document.querySelector("#view"),ctx=cvs.getContext("2d");
-const GRID=1.22; // Finer ASCII cells in both dimensions.
+const GRID=1.52; // Finer ASCII cells in both dimensions.
 let W=900,H=1000,C=Math.round(196*GRID),R=Math.round(140*GRID),N=C*R,dx=W/C,dy=H/R,S=108;
 const ramp=" .,:;-=+xofO#%@";
 let rgb=new Float32Array(N*3), depth=new Float32Array(N);
 let terrain=new Float32Array(N*3), foliage=new Float32Array(N*3);
 let shapeZ=new Float32Array(N), shade=new Float32Array(N);
 let xWorld=new Float32Array(C), yWorld=new Float32Array(R);
+let glyphNoise=new Float32Array(N), luminanceMap=new Float32Array(N);
 let cy=748, cx=450; const pi=Math.PI,TAU=pi*2;
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const hash=(a,b,k=0)=>{const t=Math.sin(a*127.1+b*311.7+k*74.7)*43758.5453;return t-Math.floor(t)};
 const noise=(a,b)=>.54*Math.sin(a*2.37+b*1.92)+.28*Math.sin(a*4.83-b*3.15)+.18*Math.sin(a*9.18+b*7.21);
 const exp=Math.exp, sq=x=>x*x;
-function updateCoordinates(){for(let x=0;x<C;x++)xWorld[x]=((x+.5)*dx-cx)/S;for(let y=0;y<R;y++)yWorld[y]=(cy-(y+.5)*dy)/S;}
+function updateCoordinates(){
+ for(let x=0;x<C;x++)xWorld[x]=((x+.5)*dx-cx)/S;
+ for(let y=0;y<R;y++){yWorld[y]=(cy-(y+.5)*dy)/S;for(let x=0;x<C;x++)glyphNoise[y*C+x]=hash(x,y,13)}
+}
 updateCoordinates();
 function set(buf,i,r,g,b){let p=i*3;buf[p]=r;buf[p+1]=g;buf[p+2]=b}
 function add(buf,i,r,g,b){let p=i*3;buf[p]+=r;buf[p+1]+=g;buf[p+2]+=b}
@@ -88,7 +92,7 @@ let seed=819317;
 function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
 function pt(x,y,z,color,light){points.push(x,y,z,color,light)}
 function addSpray(x,y,z,angle,span,thick,kind){
- const n=kind===0?115:86, ux=Math.cos(angle),uz=Math.sin(angle);
+ const n=kind===0?110:80, ux=Math.cos(angle),uz=Math.sin(angle);
  for(let i=0;i<n;i++){
    const u=rand(), a=rand()*TAU, rad=Math.sqrt(rand()),taper=Math.sin(Math.PI*(.12+.88*u))*.77+.13;
    const width=thick*taper*rad;
@@ -103,9 +107,9 @@ for(let i=0;i<900;i++){
  const y=rand()*treeHeight,r=.10*(1-y/treeHeight)+.019,a=rand()*TAU;
  pt(Math.cos(a)*r*rand(),y,Math.sin(a)*r*rand(),1,.28+.42*rand());
 }
-const branchCount=23;
+const branchCount=31;
 for(let k=0;k<branchCount;k++){
- const f=k/(branchCount-1), y0=.42+f*4.50, count=k<11?10:k<18?8:6;
+ const f=k/(branchCount-1), y0=.42+f*4.50, count=f<.46?11:f<.80?9:6;
  const turn=k*2.39996;
  for(let j=0;j<count;j++){
   const a=turn+j*TAU/count+(rand()-.5)*.27;
@@ -117,15 +121,19 @@ for(let k=0;k<branchCount;k++){
    const u=rand(),p=branch(u),r=.045*(1-u)+.009,b=rand()*TAU;
    pt(p[0]-uz*Math.cos(b)*r,p[1]+Math.sin(b)*r,p[2]+ux*Math.cos(b)*r,1,.35+.25*Math.sin(b));
   }
-  let nShoot=7+(len>1?3:0);
+  let nShoot=8+(len>1?3:0);
   for(let s=0;s<nShoot;s++){
    const u=.11+.83*s/(nShoot-1),p=branch(u),span=(.16+.26*len)*(1-u*.64)*(.76+.42*rand());
-   const thickness=(.052+.055*len)*(1-u*.40);
+   const thickness=(.044+.049*len)*(1-u*.44);
    const a1=a+(s%2?-1:1)*(.56+.22*rand());
    const a2=a-(s%2?-1:1)*(.61+.20*rand());
    addSpray(p[0],p[1],p[2],a1,span,thickness,0);
    addSpray(p[0],p[1]+.022,p[2],a2,span*.90,thickness*.93,0);
    if(s%2===0)addSpray(p[0],p[1]+.05,p[2],a,span*1.1,thickness,1);
+   if(s%3===1){
+    const u2=span*.55, a3=a1+(s%2?-.35:.35);
+    addSpray(p[0]+Math.cos(a1)*u2,p[1]+.06,p[2]+Math.sin(a1)*u2,a3,span*.55,thickness*.56,1);
+   }
   }
   const tip=branch(.85);
   addSpray(tip[0],tip[1],tip[2],a,len*.19+.08,.045+.022*len,0);
@@ -285,7 +293,8 @@ function render(t){
   ctx.fillStyle=grad;ctx.fillRect(x-rr,y-rr,rr*2,rr*2);
  }
 }
-const levels=32;
+const levels=32, asciiColorCache=new Map();
+function asciiColor(r,g,b){const qr=Math.min(255,(r+3)&~7),qg=Math.min(255,(g+3)&~7),qb=Math.min(255,(b+3)&~7),key=qr*65536+qg*256+qb;let c=asciiColorCache.get(key);if(!c){c="rgb("+qr+","+qg+","+qb+")";asciiColorCache.set(key,c)}return c}
 function drawAscii(t){
  ctx.fillStyle="#030607";ctx.fillRect(0,0,W,H);
  // Broad translucent light follows the same evolving auroral field.
@@ -303,11 +312,12 @@ function drawAscii(t){
  }
  ctx.font=Math.min(8.0/GRID,dx*1.70)+"px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";ctx.textAlign="center";ctx.textBaseline="middle";
  // Bright pixels get dense glyphs; strong directional changes favor edge strokes.
+ for(let i=0;i<N;i++)luminanceMap[i]=luminance(rgb,i);
  for(let y=0;y<R;y++)for(let x=0;x<C;x++){
-  const i=y*C+x,j=i*3,L=luminance(rgb,i),n=hash(x,y,13);
+  const i=y*C+x,j=i*3,L=luminanceMap[i],n=glyphNoise[i];
   if(L<6.0||L<12&&n>.32)continue;
-  let horizontal=x>0&&x<C-1?luminance(rgb,i+1)-luminance(rgb,i-1):0;
-  let vertical=y>0&&y<R-1?luminance(rgb,i+C)-luminance(rgb,i-C):0;
+  let horizontal=x>0&&x<C-1?luminanceMap[i+1]-luminanceMap[i-1]:0;
+  let vertical=y>0&&y<R-1?luminanceMap[i+C]-luminanceMap[i-C]:0;
   const val=clamp(Math.pow(L/179,.67));
   let ch=ramp[Math.min(ramp.length-1,Math.floor(val*(ramp.length-1)))];
   if(Math.abs(horizontal)+Math.abs(vertical)>100&&L<135){
@@ -317,18 +327,18 @@ function drawAscii(t){
   // Brightness and glyph density together preserve three-dimensional contrast.
   let boost=1.36+Math.max(0,1-L/110)*.30;
   const r=Math.round(clamp(rgb[j]*boost,0,255)),g=Math.round(clamp(rgb[j+1]*boost,0,255)),b=Math.round(clamp(rgb[j+2]*boost,0,255));
-  ctx.fillStyle="rgb("+r+","+g+","+b+")";
+  ctx.fillStyle=asciiColor(r,g,b);
   ctx.fillText(ch,(x+.5)*dx,(y+.50)*dy);
  }
 }
 let paused=false,t=0,prev=performance.now(),acc=0;
 let dragging=false,lastX=0,treeDirty=false;
-const orbitPeriod=28,orbitSpeed=TAU/orbitPeriod;
+const orbitPeriod=14,orbitSpeed=TAU/orbitPeriod;
 function loop(now){
- const dt=Math.min(.25,(now-prev)/1000);prev=now;
+ const dt=Math.max(0,(now-prev)/1000);prev=now;
  if(!paused)t+=dt;
  acc+=dt;
- if(acc>=1/24){
+ if(acc>=1/30){
   if(!paused&&!dragging){orbit=(orbit+orbitSpeed*acc)%TAU;treeDirty=true}
   const changed=treeDirty;
   if(changed){buildTree(orbit);treeDirty=false}
@@ -343,7 +353,7 @@ function resizeScene(pixelWidth,pixelHeight){
  N=C*R;dx=W/C;dy=H/R;cx=W/2;cy=748;S=108*Math.min(1,W/570);
  cvs.width=W;cvs.height=H;
  rgb=new Float32Array(N*3);depth=new Float32Array(N);terrain=new Float32Array(N*3);foliage=new Float32Array(N*3);
- shapeZ=new Float32Array(N);shade=new Float32Array(N);xWorld=new Float32Array(C);yWorld=new Float32Array(R);
+ shapeZ=new Float32Array(N);shade=new Float32Array(N);xWorld=new Float32Array(C);yWorld=new Float32Array(R);glyphNoise=new Float32Array(N);luminanceMap=new Float32Array(N);
  SC=C*2;SR=R*2;subDepth=new Float32Array(SC*SR);subRGB=new Float32Array(SC*SR*3);
  updateCoordinates();buildTerrain();buildStars();
  snow=Array.from({length:Math.round(175*C/(196*GRID))},(_,i)=>[hash(i,1,18)*C,hash(i,2,18)*R,.8+hash(i,3,18)*2.5,hash(i,4,18),hash(i,5,18)*TAU]);
@@ -360,7 +370,7 @@ if(typeof ResizeObserver!=="undefined")new ResizeObserver(scheduleResize).observ
 window.addEventListener("resize",scheduleResize);
 fitViewport();requestAnimationFrame(loop);
 const pause=document.querySelector("#pause");
-pause.onclick=()=>{paused=!paused;pause.textContent=paused?"Resume":"Pause";document.querySelector("#status").textContent=paused?"PAUSED · drag to rotate":"LIVE · auto-orbit · drag to rotate"};
+pause.onclick=()=>{paused=!paused;pause.textContent=paused?"Resume":"Pause";document.querySelector("#status").textContent=paused?"PAUSED · drag to rotate":"LIVE · auto-rotating 360° · drag to rotate"};
 document.querySelector("#frame").onclick=()=>{const a=document.createElement("a");a.href=cvs.toDataURL("image/png");a.download="winter-solstice.png";a.click()};
 document.querySelector("#full").onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else document.querySelector("main").requestFullscreen?.()};
 let activePointer=null;
@@ -371,5 +381,6 @@ cvs.addEventListener("pointercancel",endDrag);
 cvs.addEventListener("lostpointercapture",endDrag);
 cvs.addEventListener("pointermove",e=>{if(!dragging||e.pointerId!==activePointer)return;const delta=e.clientX-lastX;lastX=e.clientX;if(delta){orbit=(orbit+delta*.012)%TAU;treeDirty=true}});
 
-if(matchMedia("(prefers-reduced-motion: reduce)").matches)pause.onclick();
+// A user-requested automatic orbit starts on load; Pause stops all motion.
+document.addEventListener("visibilitychange",()=>{prev=performance.now();acc=0});
 </script></body></html>
