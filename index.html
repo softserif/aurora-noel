@@ -278,7 +278,7 @@ function render(t){
     // Thin, tilted filaments bend along magnetic-field-like streamlines.
     const strand=f.x*82 + up*(1.25+.8*Math.sin(f.x*4+f.phase));
     const filament=.58+.42*valueNoise(strand,t*.045,71+Math.round(f.phase*10));
-    const light=f.intensity*(hem*.96+body*1.08+veil)*filament;
+    const light=f.intensity*(hem*.96+body*1.08+veil)*filament*.67;
     const cyan=clamp(up*.78+(1-f.green)*.5), violet=clamp((up-.87)*.62);
     add(rgb,y*C+x,(18+28*cyan+90*violet)*light,(240-47*cyan-100*violet)*light,(105+146*cyan+26*violet)*light);
    }
@@ -316,7 +316,7 @@ function drawAscii(t){
  ctx.fillStyle="#030607";ctx.fillRect(0,0,W,H);
  // A low-opacity, continuous atmospheric glow under the crisp ASCII filaments.
  for(let x=0;x<C;x++)for(const f of auroraField[x]){
-    const a=f.y,h=f.height, alpha=f.intensity*.65;
+    const a=f.y,h=f.height, alpha=f.intensity*.37;
     const y0=(a-h*1.95)*dy, y1=(a+8*GRID)*dy;
     const grad=ctx.createLinearGradient(0,y0,0,y1);
     grad.addColorStop(0,"rgba(79,77,175,0)");
