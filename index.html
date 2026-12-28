@@ -20,13 +20,14 @@ button:hover{border-color:#93daa5}button:focus-visible{outline:2px solid #a3e9bb
 main:fullscreen{width:100vw;height:100vh}
 @media(max-width:500px){header,footer{font-size:10px;padding-left:12px;padding-right:12px}footer{gap:8px}button{padding:9px 8px}}
 </style></head>
-<body><main><header><strong>SOFTSERIF / WINTER SOLSTICE</strong><span>3D ASCII</span></header><div class="stage" id="stage"><canvas id="view" width="900" height="1000" aria-label="A three-dimensional Christmas tree in a snowy mountain landscape with animated northern lights." role="img"></canvas></div><footer><span id="status">LIVE · drag to orbit the tree</span><div><button id="pause">Pause</button><button id="frame">Save frame</button><button id="full">Full screen</button></div></footer></main>
+<body><main><header><strong>SOFTSERIF / WINTER SOLSTICE</strong><span>3D ASCII</span></header><div class="stage" id="stage"><canvas id="view" width="900" height="1000" aria-label="A three-dimensional Christmas tree in a snowy mountain landscape with animated northern lights." role="img"></canvas></div><footer><span id="status">LIVE · auto-orbit · drag to rotate</span><div><button id="pause">Pause</button><button id="frame">Save frame</button><button id="full">Full screen</button></div></footer></main>
 <script>
 "use strict";
 // A software renderer: 3D conifer geometry, sphere ornaments, depth buffer,
 // directional lighting, atmospheric emission and luminance-to-ASCII conversion.
 const cvs=document.querySelector("#view"),ctx=cvs.getContext("2d");
-let W=900,H=1000,C=196,R=140,N=C*R,dx=W/C,dy=H/R,S=108;
+const GRID=1.22; // Finer ASCII cells in both dimensions.
+let W=900,H=1000,C=Math.round(196*GRID),R=Math.round(140*GRID),N=C*R,dx=W/C,dy=H/R,S=108;
 const ramp=" .,:;-=+xofO#%@";
 let rgb=new Float32Array(N*3), depth=new Float32Array(N);
 let terrain=new Float32Array(N*3), foliage=new Float32Array(N*3);
@@ -75,14 +76,14 @@ for(let y=0;y<R;y++)for(let x=0;x<C;x++){
 }
 }
 let stars=[];
-function buildStars(){stars=[];for(let i=0;i<Math.round(180*C/196);i++){let x=hash(i,1,7)*C,y=hash(i,2,7)*57;stars.push([x,y,hash(i,3,7),hash(i,4,7)*TAU])}}
+function buildStars(){stars=[];for(let i=0;i<Math.round(180*C/(196*GRID));i++){let x=hash(i,1,7)*C,y=hash(i,2,7)*57*GRID;stars.push([x,y,hash(i,3,7),hash(i,4,7)*TAU])}}
 buildTerrain();buildStars();
 // A genuine 3D botanical point model. Every bough carries smaller
 // lateral shoots and thousands of needle samples. A sub-cell z-buffer
 // resolves visibility, while local normals create shaded branch volume.
 const treeHeight=5.20,treeRadius=1.88,base=.30;
 let orbit=.18;
-const points=[],lampAnchors=[],ornamentAnchors=[];
+let points=[];const lampAnchors=[],ornamentAnchors=[];
 let seed=819317;
 function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
 function pt(x,y,z,color,light){points.push(x,y,z,color,light)}
@@ -133,24 +134,28 @@ for(let k=0;k<branchCount;k++){
  }
 }
 for(let i=0;i<1700;i++){let y=4.91+rand()*.35,a=rand()*TAU,r=(5.27-y)*.64*Math.sqrt(rand());pt(r*Math.cos(a),y,r*Math.sin(a),0,.48+.42*rand())}
+// Cache angle-invariant point properties for efficient automatic orbit.
+points=new Float32Array(points);
+const pointShade=new Float32Array(points.length/5*2);
+for(let i=0,j=0;i<points.length;i+=5,j+=2){pointShade[j]=1/Math.max(.28,Math.hypot(points[i],points[i+2]));pointShade[j+1]=.75+.25*hash(i,1)}
 // Rasterize four subpixels per character for natural needle silhouettes.
 let SC=C*2,SR=R*2,subDepth=new Float32Array(SC*SR),subRGB=new Float32Array(SC*SR*3);
 function rotate(x,z,a){return [x*Math.cos(a)-z*Math.sin(a),x*Math.sin(a)+z*Math.cos(a)]}
 function buildTree(angle){
  subDepth.fill(-Infinity);subRGB.fill(0);shapeZ.fill(-Infinity);foliage.fill(0);
  const cos=Math.cos(angle),sin=Math.sin(angle),sx=dx/2,sy=dy/2;
- for(let i=0;i<points.length;i+=5){
+ for(let i=0,j=0;i<points.length;i+=5,j+=2){
    const x=points[i]*cos-points[i+2]*sin,z=points[i]*sin+points[i+2]*cos,y=points[i+1];
    const px=(cx+x*S)/sx,py=(cy-(y-.095*z)*S)/sy;
-   const j=Math.floor(px),k=Math.floor(py);
-   if(j<0||j>=SC||k<0||k>=SR)continue;
-   const d=k*SC+j;
+   const col=Math.floor(px),k=Math.floor(py);
+   if(col<0||col>=SC||k<0||k>=SR)continue;
+   const d=k*SC+col;
    if(z<subDepth[d])continue;
    subDepth[d]=z;
    const local=points[i+4],wood=points[i+3];
-   const front=clamp(.55+.38*z/(Math.max(.28,Math.hypot(x,z)))-.30*x/(treeRadius+.1));
+   const front=clamp(.55+.38*z*pointShade[j]-.30*x/(treeRadius+.1));
    const h=clamp(.23+.42*local+.29*front);
-   const m=.75+.25*hash(i,1);
+   const m=pointShade[j+1];
    if(wood){set(subRGB,d,66*h,44*h,23*h)}
    else {set(subRGB,d,(14+49*h)*m,(39+151*h)*m,(22+75*h)*m)}
  }
@@ -184,7 +189,7 @@ buildTree(orbit);
 function anchorFromView(xp,yp){
  const x=Math.round(xp/dx-.5),y=Math.round(yp/dy-.5);
  let best=null,dist=Infinity;
- for(let j=y-4;j<=y+4;j++)for(let k=x-5;k<=x+5;k++){
+ for(let j=y-Math.ceil(4*GRID);j<=y+Math.ceil(4*GRID);j++)for(let k=x-Math.ceil(5*GRID);k<=x+Math.ceil(5*GRID);k++){
   if(j<0||j>=R||k<0||k>=C)continue;
   const z=shapeZ[j*C+k],d=sq(j-y)+sq(k-x);
   if(Number.isFinite(z)&&d<dist){dist=d;best=[xWorld[k],yWorld[j]+.095*z,z+.07]}
@@ -215,7 +220,7 @@ function bulb(x,y,z,radius,col,light,halo=true){
  if(!halo){add(rgb,iy*C+ix,col[0]*.38*light,col[1]*.38*light,col[2]*.38*light);return}
  glows.push([px,py,rad,col,light]);
  // A light illuminates nearby needles; it isn't a flat overlaid dot.
- for(let j=Math.max(0,iy-5);j<Math.min(R,iy+6);j++)for(let k=Math.max(0,ix-7);k<Math.min(C,ix+8);k++){
+ for(let j=Math.max(0,iy-Math.ceil(5*GRID));j<Math.min(R,iy+Math.ceil(6*GRID));j++)for(let k=Math.max(0,ix-Math.ceil(7*GRID));k<Math.min(C,ix+Math.ceil(8*GRID));k++){
   let i=j*C+k;if(!Number.isFinite(shapeZ[i]))continue;
   let d2=sq((k-gx)*dx)+sq((j-gy)*dy)+sq((shapeZ[i]-z)*S*.65);
   let a=exp(-d2/(2*sq(rad*.9+5)))*.17*light;add(rgb,i,col[0]*a,col[1]*a,col[2]*a)
@@ -236,7 +241,7 @@ function curtain(x,t,layer){
  const ray=.35+.65*valueNoise(u*75+tt*.65,tt*.45,31+layer);
  const pulse=.43+.57*valueNoise(u*7+tt*.38,tt*.22,41+layer);
  const height=9+10*valueNoise(u*9+tt*.20,tt*.15,51+layer);
- return {y,ray,pulse,height}
+ return {y:y*GRID,ray,pulse,height:height*GRID}
 }
 function render(t){
  rgb.set(terrain);depth.set(shapeZ);glows.length=0;
@@ -245,10 +250,10 @@ function render(t){
   const u=((x+.5)*dx-cx)/900+.5;
   for(let layer=0;layer<3;layer++){
    const {y:edge,ray,pulse,height}=curtain(x,t,layer);
-   for(let y=0;y<56;y++){
+   for(let y=0;y<Math.ceil(56*GRID);y++){
     const d=y-edge;
-    const f=(d<=0?exp(-sq(d/height)*1.8):exp(-sq(d/2.7)*1.8))*ray*pulse*(layer===0?1:layer===1?.58:.26);
-    const wave=.76+.24*Math.sin(u*92+y*.31+t*.15+layer*5);
+    const f=(d<=0?exp(-sq(d/height)*1.8):exp(-sq(d/(2.7*GRID))*1.8))*ray*pulse*(layer===0?1:layer===1?.58:.26);
+    const wave=.76+.24*Math.sin(u*92+y*.31/GRID+t*.15+layer*5);
     const upper=clamp(-d/height), light=f*wave;
     add(rgb,y*C+x,(12+19*upper)*light,(162-20*upper)*light,(79+41*upper)*light);
    }
@@ -264,11 +269,11 @@ function render(t){
  for(const [x,y,z,r,phase,index] of ornamentAnchors){const [xx,zz]=rotate(x,z,orbit);bulb(xx,y,zz,r,colors[index],.78+.25*Math.sin(t*1.7+phase)**2,true)}
  bulb(0,treeHeight+.08,0,.105,[255,226,134],1.02+.15*Math.sin(t*1.5));
  // A soft illuminated patch on the snow under the tree.
- for(let y=98;y<122;y++)for(let x=Math.max(0,Math.floor(C/2-44*196/C*C/196));x<Math.min(C,Math.ceil(C/2+46));x++){
-  let glow=exp(-sq((x-C/2)/26)-sq((y-105)/5))*.13;
+ for(let y=Math.floor(98*GRID);y<Math.ceil(122*GRID);y++)for(let x=Math.max(0,Math.floor(C/2-44*GRID));x<Math.min(C,Math.ceil(C/2+46*GRID));x++){
+  let glow=exp(-sq((x-C/2)/(26*GRID))-sq((y-105*GRID)/(5*GRID)))*.13;
   add(rgb,y*C+x,65*glow,85*glow,46*glow);
  }
- for(const [x,y,v,n,p] of snow){let xx=Math.floor((x+t*.48+Math.sin(t*.55+p)*1.5+C*100)%C),yy=Math.floor((y+t*v)%R);let br=13+95*n*n;add(rgb,yy*C+xx,br*.88,br*.95,br);}
+ for(const [x,y,v,n,p] of snow){let xx=Math.floor((x+t*.48*GRID+Math.sin(t*.55+p)*1.5*GRID+C*100)%C),yy=Math.floor((y+t*v*GRID)%R);let br=13+95*n*n;add(rgb,yy*C+xx,br*.88,br*.95,br);}
  drawAscii(t);
  // Only the emitters have a soft optical bloom; structural detail remains text.
  for(const [x,y,r,col,light] of glows){
@@ -287,16 +292,16 @@ function drawAscii(t){
  for(let x=0;x<C;x++){
   for(let layer=0;layer<2;layer++){
     const f=curtain(x,t,layer), a=f.y, h=f.height;
-    const grad=ctx.createLinearGradient(0,(a-h*1.55)*dy,0,(a+4)*dy);
+    const grad=ctx.createLinearGradient(0,(a-h*1.55)*dy,0,(a+4*GRID)*dy);
     const alpha=f.pulse*f.ray*(layer===0?.47:.22);
     grad.addColorStop(0,"rgba(21,109,75,0)");
     grad.addColorStop(.40,"rgba(18,97,87,"+(alpha*.37)+")");
     grad.addColorStop(.77,"rgba(51,205,117,"+alpha+")");
     grad.addColorStop(1,"rgba(21,109,75,0)");
-    ctx.fillStyle=grad;ctx.fillRect(x*dx,(a-h*1.55)*dy,dx,(h*1.55+4)*dy);
+    ctx.fillStyle=grad;ctx.fillRect(x*dx,(a-h*1.55)*dy,dx,(h*1.55+4*GRID)*dy);
   }
  }
- ctx.font=Math.min(8.0,dx*1.70)+"px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";ctx.textAlign="center";ctx.textBaseline="middle";
+ ctx.font=Math.min(8.0/GRID,dx*1.70)+"px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";ctx.textAlign="center";ctx.textBaseline="middle";
  // Bright pixels get dense glyphs; strong directional changes favor edge strokes.
  for(let y=0;y<R;y++)for(let x=0;x<C;x++){
   const i=y*C+x,j=i*3,L=luminance(rgb,i),n=hash(x,y,13);
@@ -317,18 +322,32 @@ function drawAscii(t){
  }
 }
 let paused=false,t=0,prev=performance.now(),acc=0;
-function loop(now){const dt=Math.min(.5,(now-prev)/1000);prev=now;if(!paused){t+=dt;acc+=dt;if(acc>1/24){render(t);acc=0}}requestAnimationFrame(loop)}
+let dragging=false,lastX=0,treeDirty=false;
+const orbitPeriod=28,orbitSpeed=TAU/orbitPeriod;
+function loop(now){
+ const dt=Math.min(.25,(now-prev)/1000);prev=now;
+ if(!paused)t+=dt;
+ acc+=dt;
+ if(acc>=1/24){
+  if(!paused&&!dragging){orbit=(orbit+orbitSpeed*acc)%TAU;treeDirty=true}
+  const changed=treeDirty;
+  if(changed){buildTree(orbit);treeDirty=false}
+  if(!paused||changed)render(t);
+  acc=0;
+ }
+ requestAnimationFrame(loop);
+}
 function resizeScene(pixelWidth,pixelHeight){
  const aspect=Math.max(.12,Math.min(10,pixelWidth/Math.max(1,pixelHeight)));
- H=1000;W=Math.round(H*aspect);C=Math.max(48,Math.min(440,Math.round(W/4.59)));R=140;
+ H=1000;W=Math.round(H*aspect);C=Math.max(48,Math.min(Math.round(440*GRID),Math.round(W/4.59*GRID)));R=Math.round(140*GRID);
  N=C*R;dx=W/C;dy=H/R;cx=W/2;cy=748;S=108*Math.min(1,W/570);
  cvs.width=W;cvs.height=H;
  rgb=new Float32Array(N*3);depth=new Float32Array(N);terrain=new Float32Array(N*3);foliage=new Float32Array(N*3);
  shapeZ=new Float32Array(N);shade=new Float32Array(N);xWorld=new Float32Array(C);yWorld=new Float32Array(R);
  SC=C*2;SR=R*2;subDepth=new Float32Array(SC*SR);subRGB=new Float32Array(SC*SR*3);
  updateCoordinates();buildTerrain();buildStars();
- snow=Array.from({length:Math.round(175*C/196)},(_,i)=>[hash(i,1,18)*C,hash(i,2,18)*R,.8+hash(i,3,18)*2.5,hash(i,4,18),hash(i,5,18)*TAU]);
- buildTree(orbit);render(t);
+ snow=Array.from({length:Math.round(175*C/(196*GRID))},(_,i)=>[hash(i,1,18)*C,hash(i,2,18)*R,.8+hash(i,3,18)*2.5,hash(i,4,18),hash(i,5,18)*TAU]);
+ buildTree(orbit);treeDirty=false;render(t);
 }
 const viewport=document.querySelector("main");
 let resizePending=0,lastW=0,lastH=0;
@@ -341,13 +360,16 @@ if(typeof ResizeObserver!=="undefined")new ResizeObserver(scheduleResize).observ
 window.addEventListener("resize",scheduleResize);
 fitViewport();requestAnimationFrame(loop);
 const pause=document.querySelector("#pause");
-pause.onclick=()=>{paused=!paused;pause.textContent=paused?"Resume":"Pause";document.querySelector("#status").textContent=paused?"PAUSED · drag to orbit the tree":"LIVE · drag to orbit the tree"};
+pause.onclick=()=>{paused=!paused;pause.textContent=paused?"Resume":"Pause";document.querySelector("#status").textContent=paused?"PAUSED · drag to rotate":"LIVE · auto-orbit · drag to rotate"};
 document.querySelector("#frame").onclick=()=>{const a=document.createElement("a");a.href=cvs.toDataURL("image/png");a.download="winter-solstice.png";a.click()};
 document.querySelector("#full").onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else document.querySelector("main").requestFullscreen?.()};
-let dragging=false,lastX=0,pendingOrbit=orbit;
-cvs.addEventListener("pointerdown",e=>{dragging=true;lastX=e.clientX;pendingOrbit=orbit;cvs.setPointerCapture?.(e.pointerId)});
-cvs.addEventListener("pointerup",()=>{if(!dragging)return;dragging=false;if(Math.abs(pendingOrbit-orbit)>.02){orbit=pendingOrbit;buildTree(orbit);render(t)}});
-cvs.addEventListener("pointercancel",()=>dragging=false);
-cvs.addEventListener("pointermove",e=>{if(!dragging)return;let delta=e.clientX-lastX;if(Math.abs(delta)<6)return;pendingOrbit+=delta*.012;lastX=e.clientX});
+let activePointer=null;
+cvs.addEventListener("pointerdown",e=>{if(dragging||e.button!==0)return;dragging=true;activePointer=e.pointerId;lastX=e.clientX;cvs.setPointerCapture?.(e.pointerId)});
+function endDrag(e){if(e.pointerId!==activePointer)return;dragging=false;activePointer=null}
+cvs.addEventListener("pointerup",endDrag);
+cvs.addEventListener("pointercancel",endDrag);
+cvs.addEventListener("lostpointercapture",endDrag);
+cvs.addEventListener("pointermove",e=>{if(!dragging||e.pointerId!==activePointer)return;const delta=e.clientX-lastX;lastX=e.clientX;if(delta){orbit=(orbit+delta*.012)%TAU;treeDirty=true}});
+
 if(matchMedia("(prefers-reduced-motion: reduce)").matches)pause.onclick();
 </script></body></html>
